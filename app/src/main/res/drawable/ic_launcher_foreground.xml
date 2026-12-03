@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- M3 Expressive Scalloped Cookie Blob -->
+    <path
+        android:fillColor="#9E7BFF"
+        android:pathData="M54,18
+            C60,18 63,24 68,26
+            C73,28 80,25 84,30
+            C88,35 84,41 86,47
+            C88,52 93,56 91,62
+            C89,68 82,69 79,74
+            C76,79 77,86 71,88
+            C65,90 60,85 54,85
+            C48,85 43,90 37,88
+            C31,86 32,79 29,74
+            C26,69 19,68 17,62
+            C15,56 20,52 22,47
+            C24,41 20,35 24,30
+            C28,25 35,28 40,26
+            C45,24 48,18 54,18Z" />
+
+    <!-- Bold Expressive Music Note + Wave -->
+    <path
+        android:fillColor="#160B29"
+        android:pathData="M51,37 L69,33 C71,32.5 73,34 73,36 L73,61.5
+            C73,67 68.5,71.5 63,71.5 C57.5,71.5 53,67 53,61.5
+            C53,56 57.5,51.5 63,51.5 C64.8,51.5 66.5,52 68,52.8
+            L68,42 L54,45 L54,66.5
+            C54,72 49.5,76.5 44,76.5 C38.5,76.5 34,72 34,66.5
+            C34,61 38.5,56.5 44,56.5 C45.8,56.5 47.5,57 49,57.8
+            L49,39.5 C49,38.2 49.8,37.2 51,37Z" />
+</vector>
