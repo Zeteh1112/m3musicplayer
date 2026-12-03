@@ -15,7 +15,6 @@ A local Hi-Res Android music player built 100% with **Material 3 Expressive** de
 | :---: | :---: |
 | <img width="100" height="200" alt="homepage" src="https://github.com/user-attachments/assets/b00d3240-63e3-4257-bcc7-32874ad3fbd7" /> | <img width="100" height="200" alt="homepage" src="https://github.com/user-attachments/assets/a7a1a032-3f32-4d35-a8dd-cc6f332d4dfd" /> |
 
-*(Add your screenshots to `docs/screenshots/` to display them here.)*
 
 ---
 
