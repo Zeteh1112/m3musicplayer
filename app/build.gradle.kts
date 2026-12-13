@@ -8,12 +8,28 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.waver.music"
+        applicationId = "com.sanduruanbu.waver" // Change to a globally unique ID
         minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false // Required for 16 KB page-size alignment
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     buildFeatures {

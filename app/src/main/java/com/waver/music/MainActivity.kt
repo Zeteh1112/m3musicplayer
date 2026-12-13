@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
             var controller by remember { mutableStateOf<MediaController?>(null) }
             var currentIndex by remember { mutableIntStateOf(-1) }
             var isPlaying by remember { mutableStateOf(false) }
+            var isShuffleOn by remember { mutableStateOf(false) }
             var progress by remember { mutableFloatStateOf(0f) }
             var seedColor by remember { mutableStateOf<Color?>(null) }
 
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             currentIndex = mc.currentMediaItemIndex
                         }
+                        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                            isShuffleOn = shuffleModeEnabled
+                        }
                     })
                 }, ContextCompat.getMainExecutor(this@MainActivity))
             }
@@ -96,33 +100,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Helper to play any queue (used by both onPlayQueue and onShufflePlay)
+            fun startQueue(queue: List<Track>, index: Int, enableShuffle: Boolean? = null) {
+                val mc = controller ?: return
+                activeQueue = queue
+                val items = queue.map { t ->
+                    MediaItem.Builder()
+                        .setUri(t.contentUri)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(t.title)
+                                .setArtist(t.artist)
+                                .setAlbumTitle(t.album)
+                                .setArtworkUri(t.artworkUri)
+                                .build()
+                        )
+                        .build()
+                }
+                mc.setMediaItems(items, index, 0L)
+                enableShuffle?.let { mc.shuffleModeEnabled = it }
+                mc.prepare()
+                mc.play()
+                currentIndex = index
+            }
+
+
             WaverTheme(artworkSeedColor = seedColor) {
                 WaverAppShell(
                     tracks = tracks,
                     playlists = playlists,
                     currentTrack = currentTrack,
                     isPlaying = isPlaying,
+                    isShuffleOn = isShuffleOn,
                     progress = progress,
-                    onPlayQueue = { queue, index ->
-                        val mc = controller ?: return@WaverAppShell
-                        activeQueue = queue
-                        val items = queue.map { t ->
-                            MediaItem.Builder()
-                                .setUri(t.contentUri)
-                                .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(t.title)
-                                        .setArtist(t.artist)
-                                        .setAlbumTitle(t.album)
-                                        .setArtworkUri(t.artworkUri)
-                                        .build()
-                                )
-                                .build()
+                    onPlayQueue = { queue, index -> startQueue(queue, index) },
+                    onShufflePlay = { listToShuffle ->
+                        if (listToShuffle.isNotEmpty()) {
+                            startQueue(listToShuffle.shuffled(), 0, enableShuffle = true)
                         }
-                        mc.setMediaItems(items, index, 0L)
-                        mc.prepare()
-                        mc.play()
-                        currentIndex = index
+                    },
+                    onToggleShuffle = {
+                        controller?.let { mc -> mc.shuffleModeEnabled = !mc.shuffleModeEnabled }
                     },
                     onTogglePlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     onNext = { controller?.seekToNextMediaItem() },
@@ -146,9 +164,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddTrackToPlaylist = { playlistId, trackId ->
                         val updated = playlists.map { pl ->
-                            if (pl.id == playlistId && trackId !in pl.trackIds) {
-                                pl.copy(trackIds = pl.trackIds + trackId)
-                            } else pl
+                            if (pl.id == playlistId && trackId !in pl.trackIds) pl.copy(trackIds = pl.trackIds + trackId)
+                            else pl
                         }
                         playlists = updated
                         playlistRepo.savePlaylists(updated)

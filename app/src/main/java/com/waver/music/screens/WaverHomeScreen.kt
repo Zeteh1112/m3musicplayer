@@ -1,6 +1,7 @@
 package com.waver.music.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -12,11 +13,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +41,8 @@ import coil3.compose.AsyncImage
 import com.waver.music.data.Track
 import com.waver.music.data.UserPlaylist
 import com.waver.music.ui.components.AudioFormatTablet
+import com.waver.music.ui.components.ExpressiveGridScrollbar
+import com.waver.music.ui.components.ExpressiveListScrollbar
 import com.waver.music.ui.components.InteractiveWavyScrubber
 import com.waver.music.ui.components.MorphPolygonShape
 
@@ -43,8 +53,11 @@ fun WaverAppShell(
     playlists: List<UserPlaylist>,
     currentTrack: Track?,
     isPlaying: Boolean,
+    isShuffleOn: Boolean,
     progress: Float,
     onPlayQueue: (List<Track>, Int) -> Unit,
+    onShufflePlay: (List<Track>) -> Unit,
+    onToggleShuffle: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -59,87 +72,95 @@ fun WaverAppShell(
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            // M3 Expressive Pill Tab Strip (Songs, Albums, Playlists, Your Mix)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    val selected = selectedTab == index
-                    Surface(
-                        onClick = { selectedTab = index },
-                        shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = title.uppercase(),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                        )
+    // Surface ensures LocalContentColor adapts automatically across every child Text/Icon
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                // M3 Expressive Pill Tab Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tabs.forEachIndexed { index, title ->
+                        val selected = selectedTab == index
+                        Surface(
+                            onClick = { selectedTab = index },
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = title.uppercase(),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
                     }
+                }
+
+                when (selectedTab) {
+                    0 -> YourMixExpressiveView(
+                        tracks = tracks,
+                        currentTrack = currentTrack,
+                        isPlaying = isPlaying,
+                        onPlayHero = {
+                            if (currentTrack == null && tracks.isNotEmpty()) onPlayQueue(tracks, 0)
+                            else onTogglePlay()
+                        },
+                        onOpenPlayer = { if (currentTrack != null) showPlayerSheet = true },
+                        onTrackSelect = { idx -> onPlayQueue(tracks, idx) },
+                        onAddToPlaylist = { trackToAdd = it }
+                    )
+                    1 -> SongsTabView(
+                        tracks = tracks,
+                        currentTrack = currentTrack,
+                        onTrackSelect = { idx -> onPlayQueue(tracks, idx) },
+                        onShuffleSongs = { listToShuffle -> onShufflePlay(listToShuffle) },
+                        onAddToPlaylist = { trackToAdd = it }
+                    )
+                    2 -> AlbumsTabView(
+                        tracks = tracks,
+                        currentTrack = currentTrack,
+                        onPlayAlbumTrack = { albumTracks, idx -> onPlayQueue(albumTracks, idx) },
+                        onAddToPlaylist = { trackToAdd = it }
+                    )
+                    3 -> PlaylistsTabView(
+                        playlists = playlists,
+                        allTracks = tracks,
+                        currentTrack = currentTrack,
+                        onCreateClick = { showCreatePlaylistDialog = true },
+                        onPlayPlaylistTrack = { plTracks, idx -> onPlayQueue(plTracks, idx) },
+                        onAddToPlaylist = { trackToAdd = it }
+                    )
                 }
             }
 
-            when (selectedTab) {
-                0 -> YourMixExpressiveView(
-                    tracks = tracks,
-                    currentTrack = currentTrack,
-                    isPlaying = isPlaying,
-                    onPlayHero = {
-                        if (currentTrack == null && tracks.isNotEmpty()) onPlayQueue(tracks, 0)
-                        else onTogglePlay()
-                    },
-                    onOpenPlayer = { if (currentTrack != null) showPlayerSheet = true },
-                    onTrackSelect = { idx -> onPlayQueue(tracks, idx) },
-                    onAddToPlaylist = { trackToAdd = it }
-                )
-                1 -> SongsTabView(
-                    tracks = tracks,
-                    currentTrack = currentTrack,
-                    onTrackSelect = { idx -> onPlayQueue(tracks, idx) },
-                    onAddToPlaylist = { trackToAdd = it }
-                )
-                2 -> AlbumsTabView(
-                    tracks = tracks,
-                    currentTrack = currentTrack,
-                    onPlayAlbumTrack = { albumTracks, idx -> onPlayQueue(albumTracks, idx) },
-                    onAddToPlaylist = { trackToAdd = it }
-                )
-                3 -> PlaylistsTabView(
-                    playlists = playlists,
-                    allTracks = tracks,
-                    currentTrack = currentTrack,
-                    onCreateClick = { showCreatePlaylistDialog = true },
-                    onPlayPlaylistTrack = { plTracks, idx -> onPlayQueue(plTracks, idx) },
-                    onAddToPlaylist = { trackToAdd = it }
-                )
-            }
-        }
-
-        // Floating Mini-Player Pill
-        AnimatedVisibility(
-            visible = currentTrack != null,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            currentTrack?.let { track ->
-                MiniPlayerPill(
-                    track = track,
-                    isPlaying = isPlaying,
-                    onOpen = { showPlayerSheet = true },
-                    onTogglePlay = onTogglePlay,
-                    onNext = onNext
-                )
+            // Floating Mini-Player Pill
+            AnimatedVisibility(
+                visible = currentTrack != null,
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                currentTrack?.let { track ->
+                    MiniPlayerPill(
+                        track = track,
+                        isPlaying = isPlaying,
+                        onOpen = { showPlayerSheet = true },
+                        onTogglePlay = onTogglePlay,
+                        onNext = onNext
+                    )
+                }
             }
         }
     }
@@ -148,12 +169,15 @@ fun WaverAppShell(
     if (showPlayerSheet && currentTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { showPlayerSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             NowPlayingExpressiveSheet(
                 track = currentTrack,
                 isPlaying = isPlaying,
+                isShuffleOn = isShuffleOn,
                 progress = progress,
+                onToggleShuffle = onToggleShuffle,
                 onTogglePlay = onTogglePlay,
                 onNext = onNext,
                 onPrev = onPrev,
@@ -166,9 +190,17 @@ fun WaverAppShell(
 
     // Add-to-Playlist Picker Sheet
     trackToAdd?.let { song ->
-        ModalBottomSheet(onDismissRequest = { trackToAdd = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { trackToAdd = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp).navigationBarsPadding()) {
-                Text("Add to Playlist", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Add to Playlist",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
                 Text(song.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 playlists.forEach { pl ->
@@ -186,8 +218,8 @@ fun WaverAppShell(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(pl.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${pl.trackIds.size} songs", style = MaterialTheme.typography.labelMedium)
+                            Text(pl.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${pl.trackIds.size} songs", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -240,9 +272,11 @@ private fun SongsTabView(
     tracks: List<Track>,
     currentTrack: Track?,
     onTrackSelect: (Int) -> Unit,
+    onShuffleSongs: (List<Track>) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
     val filtered = remember(query, tracks) {
         if (query.isBlank()) tracks
         else tracks.filter {
@@ -252,29 +286,82 @@ private fun SongsTabView(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             placeholder = { Text("Filter by song, artist, or FLAC / M4A...") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
             singleLine = true
         )
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+
+        // Only Songs Count (left) + Shuffle Button (right)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            itemsIndexed(filtered) { _, track ->
-                val originalIndex = tracks.indexOf(track)
-                TrackExpressiveRow(
-                    track = track,
-                    isActive = track.id == currentTrack?.id,
-                    onClick = { if (originalIndex >= 0) onTrackSelect(originalIndex) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
-                )
+            SectionCountChip(
+                count = filtered.size,
+                label = if (filtered.size == 1) "Song" else "Songs",
+                accent = Color(0xFF00F5D4)
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            Surface(
+                onClick = { if (filtered.isNotEmpty()) onShuffleSongs(filtered) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Shuffle",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle Songs",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = 20.dp, end = 24.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(filtered, key = { _, t -> t.id }) { _, track ->
+                    val originalIndex = tracks.indexOf(track)
+                    TrackExpressiveRow(
+                        track = track,
+                        isActive = track.id == currentTrack?.id,
+                        onClick = { if (originalIndex >= 0) onTrackSelect(originalIndex) },
+                        onAddToPlaylist = { onAddToPlaylist(track) }
+                    )
+                }
+            }
+
+            ExpressiveListScrollbar(
+                listState = listState,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
     }
 }
@@ -291,60 +378,132 @@ private fun AlbumsTabView(
 
     if (openedAlbum != null) {
         val albumTracks = remember(openedAlbum, tracks) { tracks.filter { it.album == openedAlbum } }
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                IconButton(onClick = { openedAlbum = null }) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(openedAlbum ?: "", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 120.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        val detailListState = rememberLazyListState()
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Adaptive Header (fixes black text/arrow on dark background)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
-                itemsIndexed(albumTracks) { idx, track ->
-                    TrackExpressiveRow(
-                        track = track,
-                        isActive = track.id == currentTrack?.id,
-                        onClick = { onPlayAlbumTrack(albumTracks, idx) },
-                        onAddToPlaylist = { onAddToPlaylist(track) }
+                FilledTonalIconButton(
+                    onClick = { openedAlbum = null },
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = openedAlbum.orEmpty(),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${albumTracks.size} ${if (albumTracks.size == 1) "song" else "songs"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-        }
-    } else {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(albums) { (albumName, albumTracks) ->
-                Surface(
-                    onClick = { openedAlbum = albumName },
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = detailListState,
+                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 6.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        AsyncImage(
-                            model = albumTracks.firstOrNull()?.artworkUri,
-                            contentDescription = albumName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(albumName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "${albumTracks.size} tracks • ${albumTracks.firstOrNull()?.format.orEmpty()}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    itemsIndexed(albumTracks, key = { _, t -> t.id }) { idx, track ->
+                        TrackExpressiveRow(
+                            track = track,
+                            isActive = track.id == currentTrack?.id,
+                            onClick = { onPlayAlbumTrack(albumTracks, idx) },
+                            onAddToPlaylist = { onAddToPlaylist(track) }
                         )
                     }
                 }
+
+                ExpressiveListScrollbar(
+                    listState = detailListState,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+    } else {
+        val gridState = rememberLazyGridState()
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Album count pill inside Albums section
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionCountChip(
+                    count = albums.size,
+                    label = if (albums.size == 1) "Album" else "Albums",
+                    accent = Color(0xFFFFD54F)
+                )
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 8.dp, bottom = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(albums, key = { it.key }) { (albumName, albumTracks) ->
+                        Surface(
+                            onClick = { openedAlbum = albumName },
+                            shape = RoundedCornerShape(28.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                AsyncImage(
+                                    model = albumTracks.firstOrNull()?.artworkUri,
+                                    contentDescription = albumName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    albumName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${albumTracks.size} tracks • ${albumTracks.firstOrNull()?.format.orEmpty()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ExpressiveGridScrollbar(
+                    gridState = gridState,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }
@@ -366,79 +525,145 @@ private fun PlaylistsTabView(
         val plTracks = remember(selectedPlaylist, allTracks) {
             selectedPlaylist.trackIds.mapNotNull { id -> allTracks.find { it.id == id } }
         }
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                IconButton(onClick = { selectedPlaylistId = null }) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+        val plDetailState = rememberLazyListState()
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Adaptive Header (fixes black "Favorites" title & back arrow)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                FilledTonalIconButton(
+                    onClick = { selectedPlaylistId = null },
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-                Text(selectedPlaylist.name, style = MaterialTheme.typography.headlineSmall)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedPlaylist.name,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${plTracks.size} ${if (plTracks.size == 1) "song" else "songs"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+
             if (plTracks.isEmpty()) {
                 Text(
                     "Tap + on any song in the Songs tab to add it here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(plTracks) { idx, track ->
-                        TrackExpressiveRow(
-                            track = track,
-                            isActive = track.id == currentTrack?.id,
-                            onClick = { onPlayPlaylistTrack(plTracks, idx) },
-                            onAddToPlaylist = { onAddToPlaylist(track) }
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = plDetailState,
+                        contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 6.dp, bottom = 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(plTracks, key = { _, t -> t.id }) { idx, track ->
+                            TrackExpressiveRow(
+                                track = track,
+                                isActive = track.id == currentTrack?.id,
+                                onClick = { onPlayPlaylistTrack(plTracks, idx) },
+                                onAddToPlaylist = { onAddToPlaylist(track) }
+                            )
+                        }
                     }
+
+                    ExpressiveListScrollbar(
+                        listState = plDetailState,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
             }
         }
     } else {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                FilledTonalButton(
-                    onClick = onCreateClick,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().height(54.dp)
-                ) {
-                    Icon(Icons.Rounded.PlaylistAdd, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Create New Playlist", style = MaterialTheme.typography.titleSmall)
-                }
+        val listState = rememberLazyListState()
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Playlist count pill inside Playlists section
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionCountChip(
+                    count = playlists.size,
+                    label = if (playlists.size == 1) "Playlist" else "Playlists",
+                    accent = Color(0xFFFF4D9D)
+                )
             }
-            itemsIndexed(playlists) { _, pl ->
-                Surface(
-                    onClick = { selectedPlaylistId = pl.id },
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 6.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Box(
-                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                    item {
+                        FilledTonalButton(
+                            onClick = onCreateClick,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlaylistAdd, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Create New Playlist", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    itemsIndexed(playlists, key = { _, pl -> pl.id }) { _, pl ->
+                        Surface(
+                            onClick = { selectedPlaylistId = pl.id },
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                            Column {
-                                Text(pl.name, style = MaterialTheme.typography.titleMedium)
-                                Text("${pl.trackIds.size} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Box(
+                                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
+                                    Column {
+                                        Text(pl.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("${pl.trackIds.size} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                     }
                 }
+
+                ExpressiveListScrollbar(
+                    listState = listState,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }
@@ -456,108 +681,142 @@ private fun YourMixExpressiveView(
     onAddToPlaylist: (Track) -> Unit
 ) {
     val heroTrack = currentTrack ?: tracks.firstOrNull()
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Your\nMix", style = MaterialTheme.typography.displayLarge)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = heroTrack?.let { "${it.title} • ${it.artist}" } ?: "Local Hi-Res Audio",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                val heroCorner by animateDpAsState(
-                    targetValue = if (isPlaying) 28.dp else 42.dp,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    label = "HeroPlayCorner"
-                )
-
-                FilledIconButton(
-                    onClick = onPlayHero,
-                    modifier = Modifier.size(84.dp),
-                    shape = RoundedCornerShape(heroCorner),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play Mix",
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-            }
-        }
-
-        item {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(320.dp).clickable { onOpenPlayer() }
-            ) {
-                AsyncImage(
-                    model = heroTrack?.artworkUri,
-                    contentDescription = "Hero Artwork",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(width = 220.dp, height = 290.dp)
-                        .rotate(18f)
-                        .clip(RoundedCornerShape(120.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                )
-                tracks.getOrNull(1)?.let { second ->
-                    AsyncImage(
-                        model = second.artworkUri,
-                        contentDescription = second.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(top = 12.dp, start = 4.dp)
-                            .size(84.dp)
-                            .clip(CircleShape)
-                            .clickable { onTrackSelect(1) }
-                    )
-                }
-                tracks.getOrNull(2)?.let { third ->
-                    AsyncImage(
-                        model = third.artworkUri,
-                        contentDescription = third.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(bottom = 8.dp, end = 4.dp)
-                            .size(94.dp)
-                            .clip(CircleShape)
-                            .clickable { onTrackSelect(2) }
-                    )
-                }
-            }
-        }
-
-        item { Text("Up Next", style = MaterialTheme.typography.headlineSmall) }
-
-        itemsIndexed(tracks.take(15)) { index, track ->
-            TrackExpressiveRow(
-                track = track,
-                isActive = track.id == currentTrack?.id,
-                onClick = { onTrackSelect(index) },
-                onAddToPlaylist = { onAddToPlaylist(track) }
+    val listState = rememberLazyListState()
+    val neonMixBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFCCFF00),
+                Color(0xFF00F5D4),
+                Color(0xFF7B61FF)
             )
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Your\nMix",
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                brush = neonMixBrush,
+                                shadow = Shadow(
+                                    color = Color(0xFF00F5D4).copy(alpha = 0.45f),
+                                    offset = Offset(0f, 4f),
+                                    blurRadius = 22f
+                                )
+                            )
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = heroTrack?.let { "${it.title} • ${it.artist}" } ?: "Local Hi-Res Audio",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val heroCorner by animateDpAsState(
+                        targetValue = if (isPlaying) 28.dp else 42.dp,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "HeroPlayCorner"
+                    )
+
+                    FilledIconButton(
+                        onClick = onPlayHero,
+                        modifier = Modifier.size(84.dp),
+                        shape = RoundedCornerShape(heroCorner),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play Mix",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(320.dp).clickable { onOpenPlayer() }
+                ) {
+                    AsyncImage(
+                        model = heroTrack?.artworkUri,
+                        contentDescription = "Hero Artwork",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(width = 220.dp, height = 290.dp)
+                            .rotate(18f)
+                            .clip(RoundedCornerShape(120.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    )
+                    tracks.getOrNull(1)?.let { second ->
+                        AsyncImage(
+                            model = second.artworkUri,
+                            contentDescription = second.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = 12.dp, start = 4.dp)
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .clickable { onTrackSelect(1) }
+                        )
+                    }
+                    tracks.getOrNull(2)?.let { third ->
+                        AsyncImage(
+                            model = third.artworkUri,
+                            contentDescription = third.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(bottom = 8.dp, end = 4.dp)
+                                .size(94.dp)
+                                .clip(CircleShape)
+                                .clickable { onTrackSelect(2) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Up Next",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            itemsIndexed(tracks.take(15)) { index, track ->
+                TrackExpressiveRow(
+                    track = track,
+                    isActive = track.id == currentTrack?.id,
+                    onClick = { onTrackSelect(index) },
+                    onAddToPlaylist = { onAddToPlaylist(track) }
+                )
+            }
         }
+
+        ExpressiveListScrollbar(
+            listState = listState,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 
@@ -566,7 +825,9 @@ private fun YourMixExpressiveView(
 fun NowPlayingExpressiveSheet(
     track: Track,
     isPlaying: Boolean,
+    isShuffleOn: Boolean,
     progress: Float,
+    onToggleShuffle: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -588,6 +849,20 @@ fun NowPlayingExpressiveSheet(
         label = "ArtRotation"
     )
 
+    val shuffleBg by animateColorAsState(
+        targetValue = if (isShuffleOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        label = "ShuffleBg"
+    )
+    val shuffleFg by animateColorAsState(
+        targetValue = if (isShuffleOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "ShuffleFg"
+    )
+    val shuffleCorner by animateDpAsState(
+        targetValue = if (isShuffleOn) 14.dp else 24.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "ShuffleCorner"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -595,38 +870,69 @@ fun NowPlayingExpressiveSheet(
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header row: Audio Format Badge + Add to Playlist
+        // Header row: Format Badge + Shuffle toggle on left, Add to Playlist on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            AudioFormatTablet(format = track.format)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                AudioFormatTablet(format = track.format)
+                // Expressive Shuffle toggle button directly beneath format badge
+                FilledIconButton(
+                    onClick = onToggleShuffle,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(shuffleCorner),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = shuffleBg,
+                        contentColor = shuffleFg
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = if (isShuffleOn) "Shuffle On" else "Shuffle Off",
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
             FilledTonalIconButton(onClick = onAddToPlaylist, shape = CircleShape) {
                 Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Add to Playlist")
             }
         }
-
-        Spacer(Modifier.height(12.dp))
 
         AsyncImage(
             model = track.artworkUri,
             contentDescription = track.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(260.dp)
+                .size(250.dp)
                 .clip(MorphPolygonShape(morph, morphProgress, if (isPlaying) spinAngle else 0f))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(22.dp))
 
-        Text(track.title, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(track.artist, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(
+            track.title,
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            track.artist,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
 
         Spacer(Modifier.height(20.dp))
 
-        // Tonal Expressive Control Card (matching the M3 Expressive showcase player)
+        // Tonal Expressive Control Card
         Surface(
             shape = RoundedCornerShape(32.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -694,6 +1000,37 @@ fun NowPlayingExpressiveSheet(
 }
 
 @Composable
+private fun SectionCountChip(
+    count: Int,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                color = accent
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.9f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun TrackExpressiveRow(
     track: Track,
     isActive: Boolean,
@@ -717,7 +1054,13 @@ private fun TrackExpressiveRow(
                 modifier = Modifier.size(54.dp).clip(RoundedCornerShape(16.dp))
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(Modifier.height(3.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -727,7 +1070,7 @@ private fun TrackExpressiveRow(
                     Text(
                         track.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -737,7 +1080,11 @@ private fun TrackExpressiveRow(
                 Icon(Icons.Rounded.GraphicEq, contentDescription = "Playing", tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = onAddToPlaylist) {
-                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Add to Playlist")
+                Icon(
+                    Icons.Rounded.PlaylistAdd,
+                    contentDescription = "Add to Playlist",
+                    tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -770,17 +1117,37 @@ private fun MiniPlayerPill(
                 modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AudioFormatTablet(format = track.format)
-                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        track.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             IconButton(onClick = onTogglePlay) {
-                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play or Pause", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Icon(
+                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Play or Pause",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
             IconButton(onClick = onNext) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = "Next",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
         }
     }

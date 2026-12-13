@@ -1,0 +1,3 @@
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+-keep class com.waver.music.widget.** { *; }
+-keep class com.waver.music.playback.** { *; }
